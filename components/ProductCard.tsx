@@ -9,10 +9,15 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useUser } from '@clerk/clerk-expo';
+
+// 🚀 Kinde Auth import (Clerk hata diya)
+import { useKindeAuth } from '@kinde/expo';
 
 // API Import
 import { wishlistApi, Product } from '../services/api';
+
+// 🛒 Cart Context Import Kiya
+import { useCart } from '../context/CartContext';
 
 interface ProductCardProps {
   item: Product;
@@ -22,7 +27,13 @@ interface ProductCardProps {
 
 export default function ProductCard({ item, index = 0, compact = false }: ProductCardProps) {
   const router = useRouter();
-  const { user } = useUser();
+  
+  // 🚀 Kinde ka hook
+  const { user, isAuthenticated } = useKindeAuth();
+  
+  // 🛒 Cart Hook Use Kiya
+  const { addToCart } = useCart();
+  
   const isDark = useColorScheme() === 'dark';
 
   // Local states
@@ -75,7 +86,7 @@ export default function ProductCard({ item, index = 0, compact = false }: Produc
 
   // Wishlist Action
   const handleToggleWishlist = async () => {
-    if (!user) return;
+    if (!isAuthenticated || !user) return;
     if (isLiking) return;
 
     setIsLiking(true);
@@ -89,6 +100,18 @@ export default function ProductCard({ item, index = 0, compact = false }: Produc
     setIsLiking(false);
   };
 
+  // 🛒 Cart Action Function
+  const handleAddToCart = () => {
+    addToCart({
+      id: item.id,
+      name: item.name,
+      price: item.price,
+      quantity: 1,
+      image_url: imageUrl,
+      delivery_fee: item.delivery_fee
+    });
+  };
+
   return (
     <Animated.View
       style={{
@@ -99,7 +122,6 @@ export default function ProductCard({ item, index = 0, compact = false }: Produc
     >
       <TouchableOpacity
         activeOpacity={0.8}
-        // 🚀 Route Updated: ProductDetail ki API ke liye slug ya id pass karna zaroori hai
         onPress={() => router.push({ pathname: '/ProductDetail', params: { slug: item.slug || item.id } })}
         className="w-full"
       >
@@ -112,7 +134,7 @@ export default function ProductCard({ item, index = 0, compact = false }: Produc
               resizeMode="cover"
             />
 
-            {/* 🔥 Popular Badge (Image ke opar) */}
+            {/* 🔥 Popular Badge */}
             {isPopular && (
               <View className="absolute top-3 left-3 bg-orange-500 px-2.5 py-1 rounded-full shadow-sm flex-row items-center">
                 <Ionicons name="flame" size={12} color="#fff" />
@@ -137,7 +159,7 @@ export default function ProductCard({ item, index = 0, compact = false }: Produc
         </View>
 
         {/* --- Independent Text Section --- */}
-        <View className="pt-4 pl-1 pr-1">
+        <View className="pt-4 pl-1 pr-1 relative">
           <Text className={`font-bold text-[14px] ${textColor} mb-1`} numberOfLines={1}>
             {item.name}
           </Text>
@@ -154,7 +176,6 @@ export default function ProductCard({ item, index = 0, compact = false }: Produc
               </Text>
             )}
 
-            {/* 🔥 Discount Badge Moved Here */}
             {discount > 0 && (
               <View className="bg-red-500/10 px-1.5 py-0.5 rounded border border-red-500/20">
                 <Text className="text-red-500 text-[10px] font-black">{discount}% OFF</Text>
@@ -162,18 +183,34 @@ export default function ProductCard({ item, index = 0, compact = false }: Produc
             )}
           </View>
 
-          {!compact && (item.sold_count || 0) > 0 && (
-            <View className="flex-row items-center mt-2">
-              <Ionicons name="star" size={12} color="#fb923c" />
-              <Text className={`text-[10px] ${subTextColor} ml-1 font-semibold`}>
-                {item.sold_count} sold
-              </Text>
+          {/* Sold Count & Cart Button Line */}
+          <View className="flex-row items-center justify-between mt-2 h-8">
+            <View>
+              {!compact && (item.sold_count || 0) > 0 && (
+                <View className="flex-row items-center">
+                  <Ionicons name="star" size={12} color="#fb923c" />
+                  <Text className={`text-[10px] ${subTextColor} ml-1 font-semibold`}>
+                    {item.sold_count} sold
+                  </Text>
+                </View>
+              )}
             </View>
-          )}
+
+            {/* 🛒 Add to Cart Button */}
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={(e) => {
+                e.stopPropagation(); // 🚀 Is se card ka main navigation trigger nahi hoga
+                handleAddToCart();
+              }}
+              className="bg-[#FF6B00] w-8 h-8 rounded-full items-center justify-center shadow-md"
+            >
+              <Ionicons name="add" size={20} color="#fff" />
+            </TouchableOpacity>
+          </View>
+
         </View>
       </TouchableOpacity>
     </Animated.View>
   );
 }
-
-

@@ -8,9 +8,10 @@ import {
   RefreshControl,
   StyleSheet,
   Modal,
-  ScrollView // <--- Ye missing tha, ab fix ho gaya hai
+  ScrollView 
 } from 'react-native';
-import { useUser, useAuth } from '@clerk/clerk-expo';
+// 🛑 Clerk ka import hata diya, ab Kinde use hoga
+import { useKindeAuth } from '@kinde/expo'; 
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -22,8 +23,6 @@ import Animated, {
   SlideInRight,
   SlideInLeft,
   SlideInDown,
-  ZoomIn,
-  FadeIn,
   FadeOut,
   useSharedValue,
   useAnimatedScrollHandler,
@@ -32,6 +31,7 @@ import Animated, {
   Extrapolation,
   Easing,
   runOnJS,
+  withTiming
 } from 'react-native-reanimated';
 
 import { supabase } from '../lib/supabase';
@@ -72,14 +72,12 @@ const BannerPopup = ({ banners, onComplete }: { banners: any[], onComplete: () =
           exiting={FadeOut.duration(300)}
           style={styles.popupContainer}
         >
-          {/* Full Cropped Image as per request */}
           <Image 
             source={{ uri: currentBanner.image_url || 'https://via.placeholder.com/600x800' }} 
             style={styles.popupImage} 
             resizeMode="cover" 
           />
           
-          {/* Text Description Overlay on Image */}
           <LinearGradient
             colors={['transparent', 'rgba(0,0,0,0.85)']}
             style={styles.popupTextOverlay}
@@ -94,7 +92,6 @@ const BannerPopup = ({ banners, onComplete }: { banners: any[], onComplete: () =
             </TouchableOpacity>
           </LinearGradient>
 
-          {/* Close Icon */}
           <TouchableOpacity onPress={handleNext} style={styles.popupCloseIcon}>
             <Ionicons name="close-circle" size={32} color="#FFFFFF" />
           </TouchableOpacity>
@@ -104,10 +101,35 @@ const BannerPopup = ({ banners, onComplete }: { banners: any[], onComplete: () =
   );
 };
 
+// ================= WORKING PAGINATION DOT ================= //
+const PaginationDot = ({ index, scrollX, dotColor }: { index: number, scrollX: Animated.SharedValue<number>, dotColor: string }) => {
+  const animatedDotStyle = useAnimatedStyle(() => {
+    const inputRange = [
+      (index - 1) * SNAP_INTERVAL,
+      index * SNAP_INTERVAL,
+      (index + 1) * SNAP_INTERVAL,
+    ];
+
+    const opacity = interpolate(scrollX.value, inputRange, [0.3, 1, 0.3], Extrapolation.CLAMP);
+    const scale = interpolate(scrollX.value, inputRange, [0.8, 1.2, 0.8], Extrapolation.CLAMP);
+    const dotWidth = interpolate(scrollX.value, inputRange, [8, 18, 8], Extrapolation.CLAMP); // Active dot lamba ho jayega
+
+    return {
+      opacity,
+      transform: [{ scale }],
+      width: dotWidth,
+      backgroundColor: dotColor,
+    };
+  });
+
+  return <Animated.View style={[styles.dot, animatedDotStyle]} />;
+};
+
+
 // ================= HOME SCREEN ================= //
 export default function Home() {
-  const { user } = useUser();
-  const { signOut } = useAuth();
+  // 🚀 Kinde Auth use kar rahe hain yahan
+  const { user, logout } = useKindeAuth();
   const router = useRouter();
   const { isDark, setScheme } = useTheme();
 
@@ -135,12 +157,10 @@ export default function Home() {
 
   const scrollX = useSharedValue(0);
   const activeIndexSV = useSharedValue(0);
-  const scrollViewRef = useRef<Animated.ScrollView>(null);
   const currentIndexRef = useRef(0);
 
   const loadHomeData = async () => {
     try {
-      // Pop-ups fetch logic
       const { data: bannerData } = await supabase
         .from("banners")
         .select("*")
@@ -149,7 +169,6 @@ export default function Home() {
 
       if (bannerData && bannerData.length > 0) {
         setActiveBanners(bannerData);
-        // Delay taake sari entry animations sukoon se chal jayein
         setTimeout(() => setShowPopups(true), 2500);
       }
 
@@ -236,7 +255,8 @@ export default function Home() {
 
               <Animated.View entering={SlideInLeft.delay(800).duration(1000).easing(smoothEasing)}>
                 <TouchableOpacity style={styles.solidAvatarBox} onPress={() => setAlertSheetVisible(true)}>
-                  {user?.imageUrl ? <Image source={{ uri: user.imageUrl }} style={styles.avatarImage} /> : <Ionicons name="person" size={20} color="#FF6B00" />}
+                  {/* Kinde user ka picture yahan show hoga */}
+                  {user?.picture ? <Image source={{ uri: user.picture }} style={styles.avatarImage} /> : <Ionicons name="person" size={20} color="#FF6B00" />}
                 </TouchableOpacity>
               </Animated.View>
             </View>
@@ -244,7 +264,16 @@ export default function Home() {
 
           {/* Hero Slider */}
           <Animated.View entering={SlideInRight.delay(500).duration(1200).easing(smoothEasing)} style={styles.sliderSection}>
-            <Animated.ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false} onScroll={scrollHandler} scrollEventThrottle={16} contentContainerStyle={styles.sliderContainer} snapToInterval={SNAP_INTERVAL} decelerationRate="fast">
+            <Animated.ScrollView 
+              horizontal 
+              pagingEnabled={false} // Disable standard paging for smooth custom snap
+              showsHorizontalScrollIndicator={false} 
+              onScroll={scrollHandler} 
+              scrollEventThrottle={16} 
+              contentContainerStyle={styles.sliderContainer} 
+              snapToInterval={SNAP_INTERVAL} // Hamara custom width taake preview nazar aye
+              decelerationRate="fast"
+            >
               {slides.map((slide, i) => (
                 <View key={slide.id || i} style={styles.slideWrapper}>
                    <Image source={{ uri: slide.image_url }} style={styles.slideImageFull} resizeMode="cover" />
@@ -255,13 +284,15 @@ export default function Home() {
 
           {/* Main Content Area */}
           <Animated.View entering={FadeInUp.delay(800).duration(1500).easing(smoothEasing)} style={[styles.bottomSheetContainer, { backgroundColor: sheetBg }]}>
+            
+            {/* 🚀 ANIMATED PAGINATION DOTS */}
             <View style={styles.dotsContainer}>
                {slides.map((_, i) => (
-                 <Animated.View key={i} style={[styles.dot, { backgroundColor: dotColor, opacity: 0.3 }]} />
+                 <PaginationDot key={i} index={i} scrollX={scrollX} dotColor={dotColor} />
                ))}
             </View>
 
-            {/* Categories - Is section ki wajah se crash ho raha tha */}
+            {/* Categories */}
             <View style={styles.sectionContainer}>
               <Text style={[styles.sectionTitle, { color: textColor }]}>Categories</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.listPadding}>
@@ -286,7 +317,15 @@ export default function Home() {
       )}
 
       <ThemeBottomSheet visible={themeSheetVisible} onClose={() => setThemeSheetVisible(false)} themeMode={themeMode} setThemeMode={setThemeMode} isDarkApp={activeIsDark} />
-      <AlertSheet visible={alertSheetVisible} onClose={() => setAlertSheetVisible(false)} title="Sign Out?" message="Log out karna chahte hain?" onConfirm={() => { setAlertSheetVisible(false); signOut(); }} confirmText="Logout" />
+      <AlertSheet 
+        visible={alertSheetVisible} 
+        onClose={() => setAlertSheetVisible(false)} 
+        title="Sign Out?" 
+        message="Log out karna chahte hain?" 
+        // 🚀 Kinde Logout function yahan lagaya hai
+        onConfirm={async () => { setAlertSheetVisible(false); await logout(); }} 
+        confirmText="Logout" 
+      />
     </View>
   );
 }
@@ -307,8 +346,9 @@ const styles = StyleSheet.create({
   slideImageFull: { width: '100%', height: '100%' },
 
   bottomSheetContainer: { minHeight: height, borderTopLeftRadius: 36, borderTopRightRadius: 36, paddingTop: 60, paddingBottom: 100 },
-  dotsContainer: { flexDirection: 'row', justifyContent: 'center', marginBottom: 25 },
-  dot: { width: 8, height: 8, borderRadius: 4, marginHorizontal: 4 },
+  dotsContainer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginBottom: 25, height: 10 },
+  dot: { height: 8, borderRadius: 4, marginHorizontal: 4 }, // Width animated style me manage ho rahi hai
+  
   sectionContainer: { marginBottom: 30 },
   sectionTitle: { fontSize: 20, fontWeight: '800', marginHorizontal: 24, marginBottom: 15 },
   listPadding: { paddingHorizontal: 24 },
@@ -328,4 +368,3 @@ const styles = StyleSheet.create({
   popupBtnText: { color: '#FFF', fontSize: 16, fontWeight: '800' },
   popupCloseIcon: { position: 'absolute', top: 20, right: 20, zIndex: 10 }
 });
-

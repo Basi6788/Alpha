@@ -13,15 +13,17 @@ import {
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { useUser } from "@clerk/clerk-expo";
 import { StatusBar } from "expo-status-bar";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router"; 
 import Animated, { FadeInDown, FadeInUp, Easing } from 'react-native-reanimated';
 
+// 🚀 Kinde Auth & Image Picker Imports
+import { useKindeAuth } from '@kinde/expo';
+import * as ImagePicker from 'expo-image-picker';
+
 // Supabase and Custom Hooks Imports
 import { supabase } from '../lib/supabase';
-import { useClerkSupabase } from '../hooks/useClerkSupabase';
 import { useTheme } from '../hooks/useTheme'; 
 import AlertSheet from '../components/ui/AlertSheet';
 import Skeleton from '../components/ui/Skeleton';
@@ -33,9 +35,9 @@ export default function ProductDetailScreen() {
   const params = useLocalSearchParams(); 
   const identifier = params.slug || params.id; 
   
-  const { user } = useUser();
-  const authClient = useClerkSupabase(); 
-  const { isDark } = useTheme(); // Strictly using custom theme hook
+  const { user, isAuthenticated } = useKindeAuth(); 
+
+  const { isDark } = useTheme(); 
   const insets = useSafeAreaInsets();
 
   const [product, setProduct] = useState<any>(null);
@@ -46,8 +48,13 @@ export default function ProductDetailScreen() {
   
   const [selectedSize, setSelectedSize] = useState<any>(null);
   const [quantity, setQuantity] = useState(1);
-  const [activeTab, setActiveTab] = useState<'description' | 'reviews'>('description');
+  const [activeTab, setActiveTab] = useState<'description' | 'reviews' | 'vto'>('description');
   const [reviews, setReviews] = useState<any[]>([]);
+
+  // 🚀 VTO State Variables
+  const [personImageUri, setPersonImageUri] = useState<string | null>(null);
+  const [vtoResultImage, setVtoResultImage] = useState<string | null>(null);
+  const [isVtoProcessing, setIsVtoProcessing] = useState(false);
 
   const [alertVisible, setAlertVisible] = useState(false);
   const [alertData, setAlertData] = useState({ title: '', message: '', confirmText: 'OK', onConfirm: () => {} });
@@ -69,10 +76,8 @@ export default function ProductDetailScreen() {
       }
 
       try {
-        // Check if identifier is a valid UUID
         const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(identifier));
         
-        // Build query dynamically
         let query = supabase.from('products').select('*');
         if (isUUID) {
           query = query.eq('id', identifier);
@@ -85,7 +90,6 @@ export default function ProductDetailScreen() {
         if (productError) throw productError;
         setProduct(fetchedProduct || null);
 
-        // Fetch reviews if product exists
         if (fetchedProduct?.id) {
           const { data: reviewsData, error: reviewsError } = await supabase
             .from('reviews')
@@ -114,7 +118,9 @@ export default function ProductDetailScreen() {
 
   // ================= ACTIONS ================= //
   const handleAddToCart = async (redirect = false) => {
-    if (!user) return showAlert("Login Required", "Please login to add items to cart.");
+    if (!isAuthenticated || !user) {
+      return showAlert("Login Required", "Please login to add items to cart.");
+    }
     
     const sizePrices: any[] = product?.size_prices || [];
     const plainSizes: string[] = product?.sizes || [];
@@ -127,11 +133,11 @@ export default function ProductDetailScreen() {
 
     setAdding(true);
     try {
-      const client = authClient || supabase;
+      const client = supabase; 
       
       const { data: existing } = await client.from("cart_items")
         .select("id, quantity")
-        .eq("user_id", user.id)
+        .eq("user_id", user.id) 
         .eq("product_id", product.id)
         .maybeSingle(); 
       
@@ -169,8 +175,96 @@ export default function ProductDetailScreen() {
     fsScrollRef.current?.scrollTo({ x: index * width, animated: true });
   };
 
+  // ================= 🚀 SUPER FAST VTO LOGIC START ================= //
+  const pickPersonImage = async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      showAlert("Permission Required", "Gallery ki permission zaroori hai photo upload karne ke liye.");
+      return;
+    }
+
+    let result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'], 
+      allowsEditing: true,
+      aspect: [3, 4], 
+      quality: 0.8,
+      base64: false, 
+    });
+
+    if (!result.canceled && result.assets.length > 0) {
+      setPersonImageUri(result.assets[0].uri);
+      setVtoResultImage(null); 
+    }
+  };
+
+  const handleProcessVTO = async () => {
+    if (!personImageUri) {
+      return showAlert("Missing Image", "Pehle apni photo upload karein!");
+    }
+
+    setIsVtoProcessing(true);
+    try {
+      const currentProductImgUrl = images[activeImageIndex];
+
+      // 1. Initialize FormData (AI Studio Logic)
+      const formData = new FormData();
+      
+      // 2. Append the person image file correctly for React Native
+      const filename = personImageUri.split('/').pop() || 'upload.jpg';
+      const match = /\.(\w+)$/.exec(filename);
+      const type = match ? `image/${match[1]}` : `image/jpeg`;
+
+      formData.append('personImage', {
+        uri: personImageUri,
+        name: filename,
+        type: type,
+      } as any);
+      
+      // 3. Append the string fields
+      formData.append('productImageUrl', currentProductImgUrl);
+      formData.append('prompt', 'Try on this dress');
+
+      // 🔥 YAHAN APNA NAYA TUNNEL URL DAALNA HAI
+      const SERVER_URL = "http://192.168.43.123:3000/api/fast-vto"; 
+
+      // 4. Make the API request
+      const response = await fetch(SERVER_URL, {
+        method: "POST",
+        // IMPORTANT: No 'Content-Type' header here, fetch will set it automatically!
+        body: formData,
+      });
+
+      // 5. Read response as text first
+      const responseText = await response.text();
+
+      if (!response.ok) {
+        console.log("🔥 MIDDLEWARE ERROR TEXT:", responseText);
+        showAlert("Server Error", "Terminal check karein, error aya hai.");
+        setIsVtoProcessing(false);
+        return;
+      }
+
+      // 6. Parse JSON if successful
+      const data = JSON.parse(responseText);
+      
+      if (data && data.outputImage) { 
+        setVtoResultImage(data.outputImage); 
+      } else if (data && typeof data === 'string' && data.startsWith('data:image')) {
+        setVtoResultImage(data); 
+      } else {
+        console.log("VTO Response data:", data);
+        showAlert("Error", "VTO image generate nahi ho saki.");
+      }
+    } catch (error) {
+      console.error("VTO Catch Error:", error);
+      showAlert("Error", "Server se connect hone mein masla aaya.");
+    } finally {
+      setIsVtoProcessing(false);
+    }
+  };
+  // ================= 🚀 SUPER FAST VTO LOGIC END ================= //
+
   // ================= THEMING ================= //
-  // Sirf isDark variable ko use kar ke colours set kiye hain
   const bgColor = isDark ? '#000000' : '#FFFFFF'; 
   const cardBg = isDark ? '#121212' : '#F8F9FA'; 
   const textColor = isDark ? '#FFFFFF' : '#000000';
@@ -372,29 +466,44 @@ export default function ProductDetailScreen() {
             </View>
           )}
 
-          <View style={styles.tabsContainer}>
-             <TouchableOpacity 
-               style={[styles.tabButton, activeTab === 'description' && { backgroundColor: selectedPillBg }]} 
-               onPress={() => setActiveTab('description')}
-             >
-               <Text style={[styles.tabText, { color: activeTab === 'description' ? selectedPillText : mutedText }]}>Description</Text>
-             </TouchableOpacity>
-             <TouchableOpacity 
-               style={[styles.tabButton, activeTab === 'reviews' && { backgroundColor: selectedPillBg }]} 
-               onPress={() => setActiveTab('reviews')}
-             >
-               <Text style={[styles.tabText, { color: activeTab === 'reviews' ? selectedPillText : mutedText }]}>
-                 Reviews {reviews.length > 0 ? `(${reviews.length})` : ''}
-               </Text>
-             </TouchableOpacity>
-          </View>
+          {/* 🚀 Tabs Container with Horizontal Scroll */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 30 }}>
+            <View style={styles.tabsContainer}>
+               <TouchableOpacity 
+                 style={[styles.tabButton, activeTab === 'description' && { backgroundColor: selectedPillBg }]} 
+                 onPress={() => setActiveTab('description')}
+               >
+                 <Text style={[styles.tabText, { color: activeTab === 'description' ? selectedPillText : mutedText }]}>Description</Text>
+               </TouchableOpacity>
+               
+               <TouchableOpacity 
+                 style={[styles.tabButton, activeTab === 'reviews' && { backgroundColor: selectedPillBg }]} 
+                 onPress={() => setActiveTab('reviews')}
+               >
+                 <Text style={[styles.tabText, { color: activeTab === 'reviews' ? selectedPillText : mutedText }]}>
+                   Reviews {reviews.length > 0 ? `(${reviews.length})` : ''}
+                 </Text>
+               </TouchableOpacity>
+
+               {/* Virtual Try On Tab */}
+               <TouchableOpacity 
+                 style={[styles.tabButton, activeTab === 'vto' && { backgroundColor: selectedPillBg }]} 
+                 onPress={() => setActiveTab('vto')}
+               >
+                 <Ionicons name="shirt-outline" size={16} color={activeTab === 'vto' ? selectedPillText : mutedText} style={{ marginRight: 5 }} />
+                 <Text style={[styles.tabText, { color: activeTab === 'vto' ? selectedPillText : mutedText }]}>Try On (AI)</Text>
+               </TouchableOpacity>
+            </View>
+          </ScrollView>
 
           <View style={{ marginTop: 15 }}>
-            {activeTab === 'description' ? (
+            {activeTab === 'description' && (
               <Text style={[styles.descriptionText, { color: mutedText }]}>
                 {product.description || "No description available for this product."}
               </Text>
-            ) : (
+            )} 
+            
+            {activeTab === 'reviews' && (
               reviews.length > 0 ? (
                 <View style={{ gap: 12 }}>
                   {reviews.map((r: any) => (
@@ -414,6 +523,60 @@ export default function ProductDetailScreen() {
                   <Text style={{ color: mutedText, marginTop: 10 }}>No reviews yet.</Text>
                 </View>
               )
+            )}
+
+            {/* 🚀 Virtual Try On UI */}
+            {activeTab === 'vto' && (
+              <View style={styles.vtoContainer}>
+                <Text style={{ color: mutedText, marginBottom: 15, fontSize: 14 }}>
+                  Apni photo upload karein aur AI ko jadoo dikhane dein! Perfect quality ke liye roshni wali photo use karein.
+                </Text>
+
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 20 }}>
+                    <TouchableOpacity style={[styles.vtoUploadBox, { borderColor: personImageUri ? ORANGE : mutedText, backgroundColor: cardBg }]} onPress={pickPersonImage}>
+                        {personImageUri ? (
+                            <Image source={{ uri: personImageUri }} style={styles.vtoPreviewImage} />
+                        ) : (
+                            <>
+                                <Ionicons name="camera-outline" size={32} color={mutedText} />
+                                <Text style={{ color: mutedText, marginTop: 8, fontSize: 12, fontWeight: '600' }}>Your Photo</Text>
+                            </>
+                        )}
+                    </TouchableOpacity>
+
+                    <View style={{ justifyContent: 'center' }}>
+                       <Ionicons name="add" size={24} color={mutedText} />
+                    </View>
+
+                    <View style={[styles.vtoUploadBox, { borderColor: 'transparent', backgroundColor: cardBg }]}>
+                        <Image source={{ uri: images[activeImageIndex] }} style={styles.vtoPreviewImage} />
+                        <View style={styles.vtoProductLabel}>
+                           <Text style={{ color: '#FFF', fontSize: 10, fontWeight: 'bold' }}>Product</Text>
+                        </View>
+                    </View>
+                </View>
+
+                <TouchableOpacity
+                  style={[styles.vtoGenerateBtn, { backgroundColor: isVtoProcessing || !personImageUri ? cardBg : ORANGE }]}
+                  onPress={handleProcessVTO}
+                  disabled={isVtoProcessing || !personImageUri}
+                >
+                  {isVtoProcessing ? (
+                    <ActivityIndicator color={ORANGE} />
+                  ) : (
+                    <Text style={[styles.vtoGenerateBtnText, { color: !personImageUri ? mutedText : '#FFF' }]}>
+                      ✨ Generate Try-On
+                    </Text>
+                  )}
+                </TouchableOpacity>
+
+                {vtoResultImage && (
+                    <Animated.View entering={FadeInUp.duration(400)} style={{ marginTop: 25, alignItems: 'center' }}>
+                       <Text style={[styles.sectionHeading, { color: textColor, marginBottom: 15 }]}>Your Result</Text>
+                       <Image source={{ uri: vtoResultImage }} style={styles.vtoResultImage} resizeMode="cover" />
+                    </Animated.View>
+                )}
+              </View>
             )}
           </View>
         </Animated.View>
@@ -484,7 +647,7 @@ export default function ProductDetailScreen() {
         </View>
       </Modal>
 
-      <AlertSheet visible={alertVisible} onClose={() => setAlertVisible(false)} title={alertData.title} message={alertData.message} onConfirm={alertData.onConfirm} confirmText={alertData.confirmText} />
+      <AlertSheet visible={alertVisible} onClose={() => setAlertVisible(false)} title={alertData.title} message={alertData.message} onConfirm={alertData.confirmText !== 'OK' ? alertData.onConfirm : undefined} confirmText={alertData.confirmText} />
     </SafeAreaView>
   );
 }
@@ -532,9 +695,9 @@ const styles = StyleSheet.create({
   sizePill: { paddingHorizontal: 20, paddingVertical: 12, borderRadius: 25 },
   sizeText: { fontSize: 14, fontWeight: '700' },
 
-  tabsContainer: { flexDirection: 'row', marginTop: 30, backgroundColor: 'transparent', gap: 10 },
-  tabButton: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 20 },
-  tabText: { fontSize: 15, fontWeight: '700' },
+  tabsContainer: { flexDirection: 'row', backgroundColor: 'transparent', gap: 10 },
+  tabButton: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20 },
+  tabText: { fontSize: 14, fontWeight: '700' },
   descriptionText: { fontSize: 15, lineHeight: 24 },
   reviewsEmptyState: { paddingVertical: 30, alignItems: 'center', justifyContent: 'center' },
   reviewCard: { padding: 14, borderRadius: 16, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 3, elevation: 1 },
@@ -553,6 +716,23 @@ const styles = StyleSheet.create({
   fullScreenImage: { width: '100%', height: '80%' },
   fsThumbnailsContainer: { position: 'absolute', bottom: 40, width: '100%', height: 70 },
   fsThumbnailBox: { width: 60, height: 60, borderRadius: 12, overflow: 'hidden', borderWidth: 2, justifyContent: 'center', alignItems: 'center' },
-  fsThumbnailImage: { width: '100%', height: '100%' }
-});
+  fsThumbnailImage: { width: '100%', height: '100%' },
 
+  // VTO Specific Styles
+  vtoContainer: { paddingVertical: 10 },
+  vtoUploadBox: { 
+    width: '42%', height: 160, borderRadius: 16, borderWidth: 1, borderStyle: 'dashed',
+    justifyContent: 'center', alignItems: 'center', overflow: 'hidden' 
+  },
+  vtoPreviewImage: { width: '100%', height: '100%', borderRadius: 16 },
+  vtoProductLabel: { 
+    position: 'absolute', bottom: 10, backgroundColor: 'rgba(0,0,0,0.6)', 
+    paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 
+  },
+  vtoGenerateBtn: { 
+    width: '100%', height: 50, borderRadius: 25, justifyContent: 'center', alignItems: 'center',
+    shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 5, elevation: 3
+  },
+  vtoGenerateBtnText: { fontSize: 16, fontWeight: '800' },
+  vtoResultImage: { width: '100%', height: width * 1.2, borderRadius: 20 },
+});

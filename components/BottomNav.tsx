@@ -1,126 +1,56 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { 
   View, 
-  Text, 
+  Text,
   TouchableOpacity, 
-  TextInput, 
   StyleSheet, 
   Dimensions,
-  Keyboard
+  Platform
 } from 'react-native';
 import Animated, { 
-  useSharedValue, 
-  useAnimatedStyle, 
-  withTiming, 
-  Easing, 
-  withRepeat, 
-  FadeInDown, 
-  FadeOutDown,
-  FadeIn,
-  FadeOut
+  FadeIn, 
+  Easing
 } from 'react-native-reanimated';
 import { Feather } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import { useTheme } from '../hooks/useTheme'; 
+import { useCart } from '../context/CartContext'; // 🛒 Cart context import kiya
 
 const { width } = Dimensions.get('window');
 
-// === Animated Waves Component (For Mic Button) ===
-const WaveIndicator = ({ delay, color }: { delay: number, color: string }) => {
-  const scale = useSharedValue(1);
-  const opacity = useSharedValue(0.8);
-
-  useEffect(() => {
-    setTimeout(() => {
-      scale.value = withRepeat(
-        withTiming(2.5, { duration: 1500, easing: Easing.out(Easing.ease) }),
-        -1,
-        false
-      );
-      opacity.value = withRepeat(
-        withTiming(0, { duration: 1500, easing: Easing.out(Easing.ease) }),
-        -1,
-        false
-      );
-    }, delay);
-  }, []);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-    opacity: opacity.value,
-  }));
-
-  return (
-    <Animated.View
-      style={[
-        {
-          position: 'absolute',
-          width: 44,
-          height: 44,
-          borderRadius: 22,
-          backgroundColor: color,
-          zIndex: -1,
-        },
-        animatedStyle,
-      ]}
-    />
-  );
-};
-
-// === Main Bottom Navigation Component ===
 export default function BottomNav() {
+  const router = useRouter();
   const { isDark } = useTheme();
+  const { items } = useCart(); // Cart ke items fetch kiye
   
-  // States
+  // Cart mein total kitni items hain (sirf unique nahi, balkay unki quantity bhi ginni hai)
+  const cartItemCount = items.reduce((total, item) => total + item.quantity, 0);
+
+  // State for active tab
   const [activeTab, setActiveTab] = useState('Home');
-  const [isAiMode, setIsAiMode] = useState(false);
-  const [promptText, setPromptText] = useState('');
 
-  // Smooth Timing Configuration (No Spring!)
-  const smoothConfig = { duration: 300, easing: Easing.bezier(0.25, 1, 0.5, 1) };
+  // Colors based on theme (Glassmorphism look ke liye)
+  const navBg = isDark ? 'rgba(28, 28, 30, 0.85)' : 'rgba(255, 255, 255, 0.9)';
+  const activeIconColor = isDark ? '#000000' : '#FFFFFF'; // Active tab ke andar icon ka color
+  const inactiveIconColor = isDark ? '#8E8E93' : '#A1A1AA'; // Inactive icons
+  const activePillBg = isDark ? '#FFFFFF' : '#000000'; // Active tab ka background
+  const iconColor = isDark ? '#FFFFFF' : '#000000'; // Cart jaisi single items ke liye
 
-  // Colors based on exact replica needs
-  const navBg = isDark ? '#1C1C1E' : '#FFFFFF';
-  const iconColor = isDark ? '#FFFFFF' : '#000000';
-  const inactiveIconColor = isDark ? '#8E8E93' : '#A1A1AA';
-  const activePillBg = isDark ? '#333336' : '#F2F2F7';
-  
-  // AI Mode Colors
-  const aiInputBg = isDark ? '#2C2C2E' : '#F4F4F5';
-  const glassBg = isDark ? 'rgba(255, 255, 255, 0.15)' : 'rgba(0, 0, 0, 0.05)';
-  const glassBorder = isDark ? 'rgba(255, 255, 255, 0.2)' : 'rgba(0, 0, 0, 0.1)';
-  const waveColor = isDark ? 'rgba(255, 107, 0, 0.4)' : 'rgba(255, 107, 0, 0.3)'; // Added your favorite orange tint for AI
-
+  // Image ke mutabiq tabs set kar diye
   const tabs = [
     { id: 'Home', icon: 'home' },
-    { id: 'Receipt', icon: 'file-text' },
-    { id: 'Scan', icon: 'maximize' }, // Used maximize for scan bracket look
-    { id: 'Card', icon: 'credit-card' },
-    { id: 'Profile', icon: 'user' },
+    { id: 'Search', icon: 'search' },
+    { id: 'Favorites', icon: 'heart' }, 
+    { id: 'Notifications', icon: 'bell' },
   ];
-
-  // Helper to open AI mode
-  const handleOpenAi = () => {
-    setIsAiMode(true);
-  };
-
-  // Helper to close AI mode
-  const handleCloseAi = () => {
-    Keyboard.dismiss();
-    setIsAiMode(false);
-    setPromptText('');
-  };
 
   return (
     <View style={styles.absoluteContainer}>
-      <Animated.View style={[styles.navContainer, { backgroundColor: navBg }]}>
+      <View style={styles.rowContainer}>
         
-        {/* ================= STANDARD NAV MODE ================= */}
-        {!isAiMode && (
-          <Animated.View 
-            entering={FadeIn.duration(300).easing(Easing.out(Easing.ease))} 
-            exiting={FadeOut.duration(200).easing(Easing.out(Easing.ease))}
-            style={styles.tabsRow}
-          >
+        {/* Main Navigation Pill */}
+        <Animated.View style={[styles.mainNavContainer, { backgroundColor: navBg }]}>
+          <View style={styles.tabsRow}>
             {tabs.map((tab) => {
               const isActive = activeTab === tab.id;
 
@@ -129,26 +59,23 @@ export default function BottomNav() {
                   key={tab.id}
                   activeOpacity={0.8}
                   onPress={() => setActiveTab(tab.id)}
-                  // 🚀 LONG PRESS par AI mode check karne ke liye:
-                  onLongPress={tab.id === 'Scan' ? handleOpenAi : undefined}
                   style={styles.tabButton}
                 >
                   <Animated.View
                     style={[
                       styles.activeBackground,
                       { backgroundColor: isActive ? activePillBg : 'transparent' },
-                      // Use reanimated for layout changes, but here simple conditional styling with timing in actual production
                     ]}
                   >
                     <Feather 
                       name={tab.icon as any} 
                       size={22} 
-                      color={isActive ? iconColor : inactiveIconColor} 
+                      color={isActive ? activeIconColor : inactiveIconColor} 
                     />
                     {isActive && (
                       <Animated.Text 
                         entering={FadeIn.duration(300).easing(Easing.out(Easing.ease))}
-                        style={[styles.tabText, { color: iconColor }]}
+                        style={[styles.tabText, { color: activeIconColor }]}
                       >
                         {tab.id}
                       </Animated.Text>
@@ -157,54 +84,28 @@ export default function BottomNav() {
                 </TouchableOpacity>
               );
             })}
-          </Animated.View>
-        )}
+          </View>
+        </Animated.View>
 
-        {/* ================= AI PROMPT MODE ================= */}
-        {isAiMode && (
-          <Animated.View 
-            entering={FadeInDown.duration(400).easing(Easing.out(Easing.ease))} 
-            exiting={FadeOutDown.duration(300).easing(Easing.out(Easing.ease))}
-            style={styles.aiModeContainer}
-          >
-            {/* Cancel Button */}
-            <TouchableOpacity onPress={handleCloseAi} style={styles.cancelButton}>
-              <Feather name="x" size={22} color={iconColor} />
-            </TouchableOpacity>
-
-            {/* Glass Mic Button with Waves */}
-            <View style={styles.micWrapper}>
-              <WaveIndicator delay={0} color={waveColor} />
-              <WaveIndicator delay={750} color={waveColor} />
-              <TouchableOpacity 
-                activeOpacity={0.8} 
-                style={[
-                  styles.glassMicButton, 
-                  { backgroundColor: glassBg, borderColor: glassBorder }
-                ]}
-              >
-                <Feather name="mic" size={20} color={isDark ? '#FFF' : '#FF6B00'} />
-              </TouchableOpacity>
+        {/* Separated Cart Button */}
+        <TouchableOpacity 
+          activeOpacity={0.8}
+          onPress={() => router.push('/cart')}
+          style={[styles.cartButton, { backgroundColor: navBg }]}
+        >
+          <Feather name="shopping-cart" size={24} color={iconColor} />
+          
+          {/* Cart Badge - Sirf tab dikhega jab cart mein kuch hoga */}
+          {cartItemCount > 0 && (
+            <View style={styles.badge}>
+              <Text style={styles.badgeText}>
+                {cartItemCount > 99 ? '99+' : cartItemCount}
+              </Text>
             </View>
+          )}
+        </TouchableOpacity>
 
-            {/* Prompt Input Area */}
-            <View style={[styles.inputWrapper, { backgroundColor: aiInputBg }]}>
-              <TextInput
-                style={[styles.inputField, { color: iconColor }]}
-                placeholder="Hey A B, ask me anything..."
-                placeholderTextColor={inactiveIconColor}
-                value={promptText}
-                onChangeText={setPromptText}
-                autoFocus
-              />
-              <TouchableOpacity style={styles.sendBtn}>
-                <Feather name="send" size={18} color={inactiveIconColor} />
-              </TouchableOpacity>
-            </View>
-          </Animated.View>
-        )}
-
-      </Animated.View>
+      </View>
     </View>
   );
 }
@@ -212,27 +113,32 @@ export default function BottomNav() {
 const styles = StyleSheet.create({
   absoluteContainer: {
     position: 'absolute',
-    bottom: 30, // Thora sa opar float karega
+    bottom: Platform.OS === 'ios' ? 30 : 20, 
     left: 20,
     right: 20,
     alignItems: 'center',
-    justifyContent: 'center',
   },
-  navContainer: {
-    width: '100%',
-    height: 70,
-    borderRadius: 35, // Pill shape jaisa image me hai
+  rowContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
+    justifyContent: 'space-between',
+    width: '100%',
+    gap: 15, // Nav bar aur cart ke darmiyan fasla
+  },
+  mainNavContainer: {
+    flex: 1, // Bachi hui saari jagah le lega
+    height: 70,
+    borderRadius: 35, 
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    // Glass shadow effect
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.15,
-    shadowRadius: 15,
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.1,
+    shadowRadius: 20,
     elevation: 10,
   },
   tabsRow: {
-    flex: 1,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -247,62 +153,42 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    borderRadius: 25, // Active tab ko pill shape
+    borderRadius: 25, 
   },
   tabText: {
     fontSize: 14,
     fontWeight: '600',
     marginLeft: 8,
   },
-
-  // === AI Mode Styles ===
-  aiModeContainer: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-start',
-    gap: 12,
-    paddingHorizontal: 5,
-  },
-  cancelButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  micWrapper: {
-    width: 44,
-    height: 44,
+  cartButton: {
+    width: 70,
+    height: 70,
+    borderRadius: 35, // Mukammal gol
     justifyContent: 'center',
     alignItems: 'center',
+    // Glass shadow effect
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.1,
+    shadowRadius: 20,
+    elevation: 10,
   },
-  glassMicButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+  badge: {
+    position: 'absolute',
+    top: 15,
+    right: 15,
+    backgroundColor: '#FF3B30', // Red color for badge
+    width: 20,
+    height: 20,
+    borderRadius: 10,
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 1,
-    // Backdrop blur support real device pe 'expo-blur' se ati hai, 
-    // lakin glass look simple translucent style se bhi pyara lagta hai.
+    borderWidth: 2,
+    borderColor: '#FFFFFF', // Thoda sa border taake mix na ho
   },
-  inputWrapper: {
-    flex: 1,
-    height: 44,
-    borderRadius: 22,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 15,
-  },
-  inputField: {
-    flex: 1,
-    height: '100%',
-    fontSize: 15,
-    fontWeight: '500',
-  },
-  sendBtn: {
-    paddingLeft: 10,
-  },
+  badgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: 'bold',
+  }
 });
-

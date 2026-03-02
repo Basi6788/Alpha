@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "AB Grocerry",
-    "slug": "ab-grocerry",
+    "name": "AL Basit",
+    "slug": "al-basit",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -33,14 +33,14 @@
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
-      "package": "com.uchihalord.abgrocerry",
+      "package": "com.uchihalord.albasit",
       "intentFilters": [
         {
           "action": "VIEW",
           "autoVerify": true,
           "data": [
             {
-              "scheme": "abgrocerry"
+              "scheme": "albasit"
             }
           ],
           "category": [
@@ -63,12 +63,12 @@
     "experiments": {
       "typedRoutes": true
     },
+    "owner": "uchihalord",
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "36b8225d-538e-4438-bda0-c4014a90dd80"
+        "projectId": "81529ff8-d2dd-4e22-99cf-64a0f3582f96"
       }
-    },
-    "owner": "uchihalord"
+    }
   }
 }

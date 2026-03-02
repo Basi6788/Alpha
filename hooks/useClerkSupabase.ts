@@ -1,4 +1,4 @@
-import { useAuth } from "@clerk/clerk-expo";
+//import { useAuth } from "@clerk/clerk-expo";
 import { useMemo } from "react";
 import { createClerkSupabase, supabase } from "../lib/supabase";
 

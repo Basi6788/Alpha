@@ -13,7 +13,9 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
-import { useUser } from '@clerk/clerk-expo';
+
+// 🚀 Kinde Auth import (Clerk hata diya)
+import { useKindeAuth } from '@kinde/expo';
 
 // API aur Components apne hisaab se import karein
 import { storeApi, productsApi, Store, Product } from '../services/api';
@@ -22,9 +24,12 @@ import ProductCard from '../components/ProductCard';
 const { width } = Dimensions.get('window');
 
 export default function StoreDetail() {
-  const { id } = useLocalSearchParams(); // Object based routing se ab ye parameter perfect aayega
+  const { id } = useLocalSearchParams(); 
   const router = useRouter();
-  const { user } = useUser();
+  
+  // 🚀 Kinde ka hook
+  const { user } = useKindeAuth();
+  
   const isDark = useColorScheme() === 'dark';
 
   const bgColor = isDark ? 'bg-[#050505]' : 'bg-[#f8fafc]';
@@ -58,7 +63,8 @@ export default function StoreDetail() {
     if (!user || !store?.id || actionLoading) return;
     setActionLoading(true);
     setIsFollowing(!isFollowing);
-    const res = await storeApi.toggleFollow(user.id, store.id);
+    // 🚀 Ab yahan Kinde ke user ki id jayegi
+    const res = await storeApi.toggleFollow(user.id, store.id); 
     if (!res) setIsFollowing(isFollowing);
     setActionLoading(false);
   };
@@ -202,4 +208,3 @@ export default function StoreDetail() {
     </View>
   );
 }
-

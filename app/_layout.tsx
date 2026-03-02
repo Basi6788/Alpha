@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
-import { ClerkProvider, useAuth } from '@clerk/clerk-expo';
 import * as SecureStore from 'expo-secure-store';
 
-import { tokenCache } from '../lib/tokenCache';
+// 🚀 KindeAuthProvider
+import { KindeAuthProvider, useKindeAuth } from '@kinde/expo';
+
 import { ThemeProvider } from '../hooks/useTheme';
-import BottomNav from '../components/BottomNav'; // 🚀 BottomNav import kar liya
+import BottomNav from '../components/BottomNav'; 
+import { CartProvider } from '../context/CartContext'; // 🛒 Yahan CartProvider import kiya
 import "../global.css";
 
-const publishableKey = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY!;
-
 function InitialLayout() {
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isAuthenticated, isLoading } = useKindeAuth(); 
+
   const segments = useSegments();
   const router = useRouter();
 
@@ -36,26 +37,29 @@ function InitialLayout() {
   }, []);
 
   useEffect(() => {
-    if (!isLoaded || isFirstLaunch === null) return;
+    if (isLoading || isFirstLaunch === null) return;
 
     const inAuthGroup = segments[0] === 'auth';
     const inIndex = segments.length === 0 || segments[0] === 'index'; 
 
-    if (isSignedIn) {
+    if (isAuthenticated) {
+      // Agar user login hai aur splash/auth par jaye, tu fauran home pe bhejo
       if (inIndex || inAuthGroup) {
-        // 🚀 Seedha home pe redirect
         router.replace('/home'); 
       }
     } else {
-      if (isFirstLaunch) {
-        if (!inIndex) router.replace('/');
-      } else {
-        if (!inAuthGroup) router.replace('/auth');
+      // 1. Agar user bina login kiye Home ya kisi aur tab par jane ki koshish kare:
+      if (!inIndex && !inAuthGroup) {
+        router.replace(isFirstLaunch ? '/' : '/auth');
+      } 
+      // 2. Agar user purana hai (First Launch nahi) aur Splash (index) par aaye, toh direct Auth pe bhejo:
+      else if (!isFirstLaunch && inIndex) {
+        router.replace('/auth');
       }
     }
-  }, [isSignedIn, isLoaded, isFirstLaunch, segments]);
+  }, [isAuthenticated, isLoading, isFirstLaunch, segments]);
 
-  if (!isLoaded || isFirstLaunch === null) {
+  if (isLoading || isFirstLaunch === null) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#000' }}>
         <ActivityIndicator size="large" color="#FF6B00" />
@@ -63,36 +67,40 @@ function InitialLayout() {
     );
   }
 
-  // 🚀 Logic: Bottom Nav ko Splash ('index') aur Login ('auth') screen par hide karna hai
-  const hideBottomNav = segments.length === 0 || segments[0] === 'index' || segments[0] === 'auth';
+  // 🛒 Cart screen par bottom nav hide karne ke liye 'cart' ko array me check karwa diya
+  const hideBottomNav = segments.length === 0 || segments[0] === 'index' || segments[0] === 'auth' || segments.includes('cart');
 
   return (
     <View style={{ flex: 1 }}>
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="index" />
         <Stack.Screen name="auth" />
-        <Stack.Screen name="home" /> {/* 🚀 Declare kar diya taake crash na ho */}
+        <Stack.Screen name="home" /> 
         <Stack.Screen name="ProductDetail" />
         <Stack.Screen name="StoreDetail" />
+        <Stack.Screen name="cart" /> {/* 🛒 Yahan cart route ka izafa kiya */}
       </Stack>
 
-      {/* 🚀 BottomNav Tabhi dikhega jab user Home ya kisi main screen par hoga */}
       {!hideBottomNav && <BottomNav />}
     </View>
   );
 }
 
 export default function RootLayout() {
-  if (!publishableKey) {
-    throw new Error('Missing Publishable Key');
-  }
-
   return (
-    <ClerkProvider tokenCache={tokenCache} publishableKey={publishableKey}>
-      <ThemeProvider>
-        <InitialLayout />
-      </ThemeProvider>
-    </ClerkProvider>
+    <KindeAuthProvider
+      config={{
+        domain: process.env.EXPO_PUBLIC_KINDE_ISSUER_URL!,
+        clientId: process.env.EXPO_PUBLIC_KINDE_CLIENT_ID!,
+        scopes: "openid profile email offline",
+      }}
+    >
+      {/* 🛒 App ko CartProvider se wrap kar diya */}
+      <CartProvider>
+        <ThemeProvider>
+          <InitialLayout />
+        </ThemeProvider>
+      </CartProvider>
+    </KindeAuthProvider>
   );
 }
-
